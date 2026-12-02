@@ -29,10 +29,17 @@ THEMES = {
     "crimson": ((356, 1.05, 0.95), (26, 1.00, 1.00)),  # blood red + orange
     "gold": ((40, 1.00, 1.00), (46, 0.35, 1.00)),     # amber + warm white
     "frost": ((200, 0.90, 1.00), (190, 0.25, 1.00)),  # ice blue + white
+    "black": ((0, 0.00, 0.62), (0, 0.00, 1.00)),      # graphite + white (greyscale)
+    "white": ((0, 0.00, 1.00), (0, 0.00, 0.85)),      # white + silver (greyscale)
 }
+# greyscale themes with light window backgrounds: (darkest grey, gain). The
+# nebula's 0..255 brightness becomes darkest + v * gain, so White gets a light
+# grey nebula (about 112..160) that the game's white text still reads on.
+LIGHT_BG = {"white": (112, 0.8)}
+
 # folder-name suffix for each theme (purple is the original NeonNorrath)
 SUFFIX = {"purple": "", "cyan": "Cyan", "toxic": "Toxic", "crimson": "Crimson",
-          "gold": "Gold", "frost": "Frost"}
+          "gold": "Gold", "frost": "Frost", "black": "Black", "white": "White"}
 
 # textures / XML items that carry the bag colour code: never re-themed
 EXCLUDE_TEX = re.compile(r"^neon_bagcol", re.I)
@@ -104,7 +111,7 @@ def remap_float(rgb, text=False):
     smul = sm + (sa - sm) * t
     vmul = vm + (va - vm) * t
     ns = np.clip(s * smul, 0, 1)
-    if text:                           # keep themed text visibly coloured
+    if text and max(sm, sa) > 0.1:     # keep themed text visibly coloured (not in greyscale themes)
         ns = np.where(s > 0.3, np.maximum(ns, 0.38), ns)
     nv = np.clip(v * vmul, 0, 1)
     new = _rgb(nh, ns, nv)
@@ -124,6 +131,29 @@ def remap_rgba(arr, mask=None):
         out[..., :3][mask] = np.clip(remap_float(sel) * 255 + 0.5, 0, 255).astype(np.uint8)
         return out
     out[..., :3] = np.clip(remap_float(rgb) * 255 + 0.5, 0, 255).astype(np.uint8)
+    return out
+
+
+def greyscale():
+    th = THEMES[current]
+    return th is not None and max(th[0][1], th[1][1]) <= 0.1
+
+
+def grey_background(arr):
+    """Greyscale themes: the nebula backgrounds (window, title bars, spellbook)
+    also carry blues outside the theme band; turn the whole image grey, at the
+    theme's main brightness. Other themes: unchanged."""
+    if not greyscale():
+        return arr
+    out = arr.copy()
+    rgb = arr[..., :3].astype(np.float32)
+    v = rgb.max(-1) * 0.55 + rgb.mean(-1) * 0.45        # keep the nebula's light and dark
+    if current in LIGHT_BG:
+        lo, gain = LIGHT_BG[current]
+        v = np.clip(lo + v * gain, 0, 255)
+    else:
+        v = np.clip(v * THEMES[current][0][2], 0, 255)
+    out[..., :3] = (v + 0.5).astype(np.uint8)[..., None]
     return out
 
 

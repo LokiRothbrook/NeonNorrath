@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-NeonNorrath — a modern neon UI skin for EverQuest (Legends client), in six colour themes.
+NeonNorrath — a modern neon UI skin for EverQuest (Legends client), in eight colour themes,
+as the bag-views edition or the Classic edition (--classic: the game's own
+inventory and bank windows).
 
 How EQ skins work
 -----------------
@@ -24,6 +26,7 @@ What this script does
 Usage (re-run any time, e.g. after a game patch updates default_modern):
     python3 build.py "/path/to/EverQuest"                    # NeonNorrath
     python3 build.py "/path/to/EverQuest" --theme cyan       # NeonNorrathCyan
+    python3 build.py "/path/to/EverQuest" --theme cyan --classic   # NeonNorrathCyanClassic
     python3 build.py "/path/to/EverQuest" --out somewhere/   # build outside the game
 """
 import argparse
@@ -803,7 +806,7 @@ class Builder:
             at = self.atlas(fn)
             if not at:
                 continue
-            bg = paint_background(1024, var)
+            bg = theme.grey_background(paint_background(1024, var))
             bg[..., 3] = int(round(float(at.orig[..., 3].mean())))    # keep the tile's opacity
             at.a = bg
             at.dirty = True
@@ -906,8 +909,10 @@ class Builder:
                 "Fresh layout:  /loadskin NeonNorrath 0   (designed HUD layout)\n"
                 "Keep layout:   /loadskin NeonNorrath 1\n"
                 "Back to stock: /loadskin default_modern 1\n\n"
-                "Features: neon frames with outer glow, textured title bars, bag bar\n"
-                "inventory, bag-bar bank, compass with zone + loc, neon cursors,\n"
+                "Features: neon frames with outer glow, textured title bars, "
+                + ("the game's own\ninventory and bank windows in neon, " if self.classic else
+                   "bag bar\ninventory, bag-bar bank, ") +
+                "compass with zone + loc, neon cursors,\n"
                 "plasma target ring (con colored), liquid gauge bars with bubbles, neon\n"
                 "hotbuttons / spell gems / slot labels / toolbar icons.\n\n"
                 "Rebuild after a patch with build.py from the eq-neon-skin project.\n")
@@ -922,6 +927,9 @@ def main():
     ap.add_argument("--out", default=None, help="write the skin here instead of <game>/uifiles/<name>")
     ap.add_argument("--theme", choices=list(theme.THEMES), default="purple",
                     help="colour theme (purple is the original NeonNorrath)")
+    ap.add_argument("--classic", action="store_true",
+                    help="keep the game's own inventory and bank windows (themed only, no bag "
+                         "customizer); folder name gets 'Classic' on the end")
     args = ap.parse_args()
     args.game = args.game or args.game_opt
     if not args.game:
@@ -930,7 +938,7 @@ def main():
         sys.exit(f"no 'uifiles' folder in {args.game} - is that your EverQuest folder?")
     theme.set_theme(args.theme)
     if not args.name:
-        args.name = SKIN_NAME + theme.SUFFIX[args.theme]
+        args.name = SKIN_NAME + theme.SUFFIX[args.theme] + ("Classic" if args.classic else "")
     src = os.path.join(args.game, "uifiles", args.base)
     dst = args.out or os.path.join(args.game, "uifiles", args.name)
     if not os.path.isdir(src):
@@ -947,6 +955,7 @@ def main():
     b.paint_scrollbars()
     b.paint_gauges()
     b.name = args.name
+    b.classic = args.classic
     import extras
     extras.run(b)
     b.save_all()
@@ -955,7 +964,8 @@ def main():
     b.label_colors()
     if theme.active():
         print(f"  theme '{args.theme}': {theme.apply_xml(dst)} XML colours re-themed")
-    extras.write_horder_kit(b)
+    if not args.classic:
+        extras.write_horder_kit(b)
     b.write_readme()
     print(f"Done -> {dst}")
 

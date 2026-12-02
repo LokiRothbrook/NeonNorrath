@@ -349,7 +349,7 @@ def paint_titles(b, xml):
         caps[key] = (cw, pos)
     tex[160:176, 0:14] = right_cap(rounded, 14)
     tex[160:176, 16:29] = right_cap(plain, 13)
-    register_texture(b, xml, T, tex)
+    register_texture(b, xml, T, theme.grey_background(tex))
     retarget(b, xml, "A_RoundedFrameTitleMiddle", [(T, i * st, 0, 256, 16, ms) for i in range(n)])
     retarget(b, xml, "A_WindowTitleMiddle", [(T, i * st, 16, 256, 16, ms) for i in range(n)])
     cw, pos = caps["r"]
@@ -1128,7 +1128,7 @@ RES = {"default720.ini": (1280, 720), "default1080.ini": (1920, 1080),
        "default1440.ini": (2560, 1440), "default4k.ini": (3840, 2160)}
 
 
-def hud_plan(sw, sh):
+def hud_plan(sw, sh, inv_w=INV_W, bank_w=None, bigbank_w=BANK_W):
     """Window placements in pixels: name -> (xref, yref, x, y, w, h, show)."""
     hb_w, hb_h = 525, 52
     pw, ph = 336, 193
@@ -1163,15 +1163,19 @@ def hud_plan(sw, sh):
     for v in ["_1", "_2"]:
         p["InventoryWindow" + v] = p["InventoryWindow"]
     # bag windows in a tidy 6x2 grid right of the inventory
-    inv_right = sw // 2 - int(sw * 0.17) + INV_W // 2
+    inv_right = sw // 2 - int(sw * 0.17) + inv_w // 2
     for i in range(12):
         cx = inv_right + 14 + 48 + (i % 6) * 100
         cy = sh // 2 - 230 + 97 + (i // 6) * 202
         p[f"BagInv{i + 1}"] = ("center", "center", cx - sw // 2, cy - sh // 2, 96, 194, None)
     # bank on the left, bank bags 6 wide to its right
+    # (both bank windows share one left edge; bags sit right of the 16-bag bank
+    # EQL actually opens)
+    bank_left = sw // 2 - int(sw * 0.24) - bigbank_w // 2
+    bank_w = bank_w or bank_window_width(16)
     p["BigBankWnd"] = ("center", "center", -int(sw * 0.24), -int(sh * 0.12), None, None, None)
-    p["BankWnd"] = p["BigBankWnd"]
-    bank_right = sw // 2 - int(sw * 0.24) + BANK_W // 2
+    p["BankWnd"] = ("center", "center", bank_left + bank_w // 2 - sw // 2, -int(sh * 0.12), None, None, None)
+    bank_right = bank_left + bank_w
     for i in range(24):
         cx = bank_right + 14 + 48 + (i % 6) * 100
         cy = 60 + 97 + (i // 6) * 202
@@ -1225,7 +1229,9 @@ def write_layouts(b):
         t = open(path, "rb").read().decode("latin-1")
         nl = "\r\n" if "\r\n" in t else "\n"
         lines = t.split(nl)
-        plan = hud_plan(sw, sh)
+        sz = lambda sec, d: (_section_size(ours, sec) or (d,))[0]
+        plan = hud_plan(sw, sh, inv_w=sz("InventoryWindow", INV_W), bank_w=sz("BankWnd", None),
+                        bigbank_w=sz("BigBankWnd", BANK_W))
         secs, cur = {}, None
         for i, line in enumerate(lines):
             m = re.match(r"\[(.*)\]\s*$", line.strip())
@@ -1299,8 +1305,12 @@ def write_layouts(b):
 
 # ================================================================ run ===
 def run(b):
+    """b.classic: keep the game's own inventory and bank windows (themed only):
+    no bag views, no customizer kit."""
     xml = Xml(b)
-    inventory_layout_names(b, xml)                 # before any inventory edits
+    classic = getattr(b, "classic", False)
+    if not classic:
+        inventory_layout_names(b, xml)             # before any inventory edits
     paint_rounded_frames(b)
     paint_titles(b, xml)
     paint_slots(b)
@@ -1309,9 +1319,10 @@ def run(b):
     gauge_liquid(b, xml)
     make_cursors(b)
     target_ring(b)
-    bag_bar_inventory(b, xml)
-    center_inventory_tabs(b, xml)
-    bag_bar_bank(b, xml)
+    if not classic:
+        bag_bar_inventory(b, xml)
+        center_inventory_tabs(b, xml)
+        bag_bar_bank(b, xml)
     compass_readout(b, xml)
     pet_window_width(b, xml)
     galaxy_spellbook(b, xml)
@@ -1321,10 +1332,13 @@ def run(b):
     neon_difficulty(b)
     pet_hp_numbers(b, xml)
     percent_suffixes(b, xml)
-    bag_column_assets(b, xml)
-    print(f"  default bag sizes: inventory {HORDER_DEFAULT_INV}, bank {HORDER_DEFAULT_BANK}")
-    horder_inventory(b, xml, list(HORDER_DEFAULT_INV))
-    horder_banks(b, xml, list(HORDER_DEFAULT_BANK))
+    if classic:
+        print("  classic: the game's own inventory and bank windows (themed only)")
+    else:
+        bag_column_assets(b, xml)
+        print(f"  default bag sizes: inventory {HORDER_DEFAULT_INV}, bank {HORDER_DEFAULT_BANK}")
+        horder_inventory(b, xml, list(HORDER_DEFAULT_INV))
+        horder_banks(b, xml, list(HORDER_DEFAULT_BANK))
     pulse_borders(b, xml)
     bg_texture_info(xml)
     xml.save()
@@ -1600,13 +1614,13 @@ def _horder_bank(xml, fn, screen, prefix_bw, n_bags, names, sizes, per_band=2, g
     xf = xml(fn)
     nl = xf.nl
     s, x0, cy = HORDER_S, 6, 24
-    if grid_s is None:                                  # size the window to the grid
-        grid_s = HORDER_S
-        gw = grid_width(grid_s, per_band)
-        W = x0 * 2 + gw + 12
+    if grid_s is None:                                  # bag bar packed like the inventory's Bags
+        grid_s = HORDER_S                               # tab; window and grid sized to the bar
+        W = bank_window_width(n_bags)
+        pitch = s + 5
     else:
         gw = grid_width(grid_s, per_band)
-    pitch = max(s + 5, (gw - (s + 4)) // (n_bags - 1))
+        pitch = max(s + 5, (gw - (s + 4)) // (n_bags - 1))
     bar_h = col_height(s, 0)
     scroll_y, scroll_h = cy + bar_h + 6, 330
     y1 = scroll_y + scroll_h + 6
@@ -1631,6 +1645,11 @@ def _horder_bank(xml, fn, screen, prefix_bw, n_bags, names, sizes, per_band=2, g
     for gp in gpieces:
         xf.add_piece(screen, gp)
     print(f"  {screen}: {n_bags}-bag bar + continuous colour-coded flow ({nslots} slots, {grid_s}px), {W}x{H}")
+
+
+def bank_window_width(n_bags, s=HORDER_S, x0=6):
+    """Window width whose grid frame is exactly as wide as a packed bag bar."""
+    return x0 * 2 + (n_bags - 1) * (s + 5) + s + 4 + 12
 
 
 def horder_banks(b, xml, sizes):
@@ -1938,7 +1957,7 @@ def neon_page_arrows(b):
 def galaxy_spellbook(b, xml):
     xf = xml("EQUI_SpellBookWnd.xml")
     rects = _sb_layout(xf)
-    canvas = paint_spellbook_canvas(rects)          # rings use the original centres
+    canvas = theme.grey_background(paint_spellbook_canvas(rects))   # rings use the original centres
     # Classic layout: smaller spell buttons around the same centre, names lowered
     for name, (x, y, w, h) in rects.items():
         if re.fullmatch(r"SBW_Spell\d+", name) and w > SB_ICON:

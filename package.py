@@ -2,11 +2,13 @@
 """
 Build release zips:
 
-    python3 package.py "/path/to/EverQuest" --version 1.0.0
+    python3 package.py "/path/to/EverQuest" --version 1.0.1
 
-  dist/NeonNorrath[Theme]-v<ver>.zip   one per colour theme: the skin (bag views
-                                       for any bag size) + bag customize scripts
-  (themes: purple = plain "NeonNorrath", Cyan, Toxic, Crimson, Gold, Frost)
+  dist/NeonNorrath[Theme]-v<ver>.zip         per colour theme: the skin (bag views
+                                             for any bag size) + bag customize scripts
+  dist/NeonNorrath[Theme]Classic-v<ver>.zip  per colour theme: the same skin with the
+                                             game's own inventory and bank windows
+  (themes: purple = plain "NeonNorrath", Cyan, Toxic, Crimson, Gold, Frost, Black, White)
 
 Skins are built fresh into dist/build (neutral default bag sizes, not yours),
 then every file that is byte-identical to the game's own uifiles/default is
@@ -32,6 +34,8 @@ THEME_DESC = {
     "crimson": "Crimson - blood red neon with orange accents",
     "gold": "Gold - amber neon with warm white accents",
     "frost": "Frost - ice blue neon with white accents",
+    "black": "Black - graphite neon with white accents on near-black windows",
+    "white": "White - white neon with silver accents on light grey windows",
 }
 
 COMMON_INSTALL = r"""INSTALL
@@ -65,8 +69,13 @@ FEATURES = """FEATURES
 - Compass shows the zone name and your live location
 - Galaxy spellbook with star-chart pages and easy-to-read spell names
 - Labelled equipment slots and line-art toolbar icons
-- Inventory right-click layouts: "Default - One Bag View" (this skin's bag
+"""
+FEATURES_BAGS = FEATURES + """- Inventory right-click layouts: "Default - One Bag View" (this skin's bag
   view) or "Default - EQL" (the game's own inventory, in this theme)
+"""
+FEATURES_CLASSIC = FEATURES + """- Classic edition: the inventory and bank are the game's own windows (same
+  layout and buttons), just in neon. No bag scripts, nothing to set up.
+  Want the any-bag-size bag views? Get the same theme without "Classic".
 """
 
 FOOTER = """TIPS
@@ -104,7 +113,14 @@ Out of the box the bag views assume 10-slot bags. To match your real bags:
    nothing to type, and anything odd in it is safely ignored.
 3. Camp to character select and log back in (or type  /loadskin {name} 1 ).
 
-""" + FEATURES + "\n" + FOOTER)
+""" + FEATURES_BAGS + "\n" + FOOTER)
+
+README_CLASSIC = ("{name} v{ver} - NeonNorrath Classic, a modern neon UI skin for EverQuest\n"
+                  "Theme: {theme_desc}\n"
+                  "======================================================================\n"
+                  "Made for the EverQuest Legends client (modern UI). Classic edition: the\n"
+                  "inventory and bank keep the game's own layout, themed to match.\n\n"
+                  + COMMON_INSTALL + "\n" + FEATURES_CLASSIC + "\n" + FOOTER)
 
 def crlf(t):
     return t.replace("\r\n", "\n").replace("\n", "\r\n")
@@ -148,8 +164,9 @@ def zip_dir(zpath, root, readme_text, folder_name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--version", default="1.0.0")
+    ap.add_argument("--version", default="1.0.1")
     ap.add_argument("--themes", default="", help="comma list (default: all): " + ",".join(theme.THEMES))
+    ap.add_argument("--editions", default="bags,classic", help="comma list: bags (bag views), classic")
     ap.add_argument("game", help="your EverQuest folder (the one containing eqgame.exe and uifiles)")
     a = ap.parse_args()
     if not os.path.isdir(os.path.join(a.game, "uifiles")):
@@ -162,13 +179,19 @@ def main():
     default_dir = os.path.join(a.game, "uifiles", "default")
     out = []
     themes = a.themes.split(",") if a.themes else list(theme.THEMES)
-    # one skin per theme
-    jobs = [(t, "NeonNorrath" + theme.SUFFIX[t], README) for t in themes]
-    for th, name, readme in jobs:
+    # per theme: the bag-view skin and/or the Classic edition
+    editions = a.editions.split(",")
+    jobs = []
+    for t in themes:
+        if "bags" in editions:
+            jobs.append((t, "NeonNorrath" + theme.SUFFIX[t], README, []))
+        if "classic" in editions:
+            jobs.append((t, "NeonNorrath" + theme.SUFFIX[t] + "Classic", README_CLASSIC, ["--classic"]))
+    for th, name, readme, extra in jobs:
         print(f"building {name} ...", flush=True)
         target = os.path.join(stage, name)
         subprocess.run([sys.executable, os.path.join(HERE, "build.py"), a.game, "--theme", th,
-                        "--out", target], check=True, stdout=subprocess.DEVNULL)
+                        "--out", target] + extra, check=True, stdout=subprocess.DEVNULL)
         n = prune_identical(target, default_dir)
         text = readme.format(ver=a.version, name=name, theme_desc=THEME_DESC[th])
         old = os.path.join(target, "NeonNorrath_README.txt")
