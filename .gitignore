@@ -1,0 +1,13 @@
+# build output (release zips are uploaded to GitHub Releases instead)
+dist/
+previews/
+__pycache__/
+*.pyc
+
+# personal game settings backups - never publish these
+backups/
+
+# editor temp / swap files
+*.kate-swp
+*.swp
+*~

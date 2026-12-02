@@ -1,0 +1,3 @@
+# keep each customizer script in its native line endings
+*.bat text eol=crlf
+*.sh text eol=lf
