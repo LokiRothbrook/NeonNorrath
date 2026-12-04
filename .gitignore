@@ -11,3 +11,7 @@ backups/
 *.kate-swp
 *.swp
 *~
+
+# local snapshots of the game's own UI files (Daybreak's, not ours) - for
+# comparing against new game patches; never publish these
+docs/ui-snapshots/

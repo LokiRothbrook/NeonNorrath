@@ -995,7 +995,7 @@ def center_inventory_tabs(b, xml):
             if item.startswith("NN_") or not xf.has(item):
                 continue
             n += _shift_piece(xf, item, dx)
-    print(f"  inventory: Equipment / Pet / Loadout tabs centred ({n} pieces moved {dx}px)")
+    print(f"  inventory: Equipment / Pet / Loadout tabs centered ({n} pieces moved {dx}px)")
 
 
 def bag_bar_inventory(b, xml):
@@ -1081,31 +1081,107 @@ def bag_bar_bank(b, xml):
 
 
 # ============================================================ compass ===
+# compass sizes. The stock window is 98 wide with a 5 px frame; the strip art is
+# 180 px for the full circle and the centre-tick overlay 98 px. Min/Max sizes
+# count the INSIDE of a window (frame excluded): tested, a 102 max with a 7 px
+# frame let the window grow to 116. So these stay the same whatever the frame.
+# The width is fixed (min = max, which also overrides a width saved from before):
+# labels can't measure their text, so a glued 'X: 12  Y: 34' row only lines up
+# at one width. Only the height changes (rows can be hidden with the toggles).
+COMPASS_IN_W = 180        # the whole strip art; also fits the widest zones' locations
+COMPASS_STRIP_H = 24
+COMPASS_ROWS = (12, 13, 12, 16)   # location, zone, Norrath time, local time (bigger text)
+COMPASS_IN_H = COMPASS_STRIP_H + 1 + sum(COMPASS_ROWS)
+COMPASS_START_H = COMPASS_STRIP_H + 1 + COMPASS_ROWS[3]   # default: the strip + the local time only
+
+
 def compass_readout(b, xml):
+    """Compass with (top to bottom) the live location (X / Y / Z), the zone name,
+    Norrath time and local time (in bigger text). Each row has a right-click toggle (the rows below move up), the
+    height can be dragged down to fit, and it can be dragged from anywhere."""
     xf = xml("EQUI_CompassWindow.xml")
     nl = xf.nl
+    pfx = "NN"
+    zone_c, cap_c, time_c = (226, 206, 255), (226, 206, 255), (236, 228, 255)
+    loc_c = {"X": (150, 200, 255), "Y": (255, 150, 236), "Z": (190, 160, 255)}
+    W = COMPASS_IN_W
 
-    def label(item, eq, x, y, w, h, align, color, font=2):
+    def label(item, eq, text, left, right, align, color, h=12, font=1):
         al = {"L": "AlignLeft", "C": "AlignCenter", "R": "AlignRight"}[align]
-        return (f'\t<Label item = "{item}">{nl}\t\t<ScreenID>{item}</ScreenID>{nl}'
-                f'\t\t<EQType>{eq}</EQType>{nl}\t\t<Font>{font}</Font>{nl}'
-                f'\t\t<RelativePosition>true</RelativePosition>{nl}'
-                f'\t\t<Location>{nl}\t\t\t<X>{x}</X>{nl}\t\t\t<Y>{y}</Y>{nl}\t\t</Location>{nl}'
-                f'\t\t<Size>{nl}\t\t\t<CX>{w}</CX>{nl}\t\t\t<CY>{h}</CY>{nl}\t\t</Size>{nl}'
-                f'\t\t<Text></Text>{nl}\t\t<TextColor>{nl}\t\t\t<R>{color[0]}</R>{nl}'
-                f'\t\t\t<G>{color[1]}</G>{nl}\t\t\t<B>{color[2]}</B>{nl}\t\t</TextColor>{nl}'
-                f'\t\t<NoWrap>true</NoWrap>{nl}\t\t<{al}>true</{al}>{nl}'
+        eqt = f"\t\t<EQType>{eq}</EQType>{nl}" if eq else ""
+        return (f'\t<Label item = "{item}">{nl}\t\t<ScreenID>{item}</ScreenID>{nl}{eqt}'
+                f'\t\t<Font>{font}</Font>{nl}\t\t<RelativePosition>true</RelativePosition>{nl}'
+                f'\t\t<Location>{nl}\t\t\t<X>{left}</X>{nl}\t\t\t<Y>0</Y>{nl}\t\t</Location>{nl}'
+                f'\t\t<Size>{nl}\t\t\t<CX>{right - left}</CX>{nl}\t\t\t<CY>{h}</CY>{nl}\t\t</Size>{nl}'
+                f'\t\t<Text>{text}</Text>{nl}'
+                f'\t\t<TextColor>{nl}\t\t\t<R>{color[0]}</R>{nl}\t\t\t<G>{color[1]}</G>{nl}\t\t\t<B>{color[2]}</B>{nl}'
+                f'\t\t</TextColor>{nl}\t\t<NoWrap>true</NoWrap>{nl}\t\t<{al}>true</{al}>{nl}'
+                f'\t\t<AlignVCenter>true</AlignVCenter>{nl}'
                 f'\t\t<FontShadow>true</FontShadow>{nl}\t</Label>{nl}')
-    # client area = window - 5px frame each side -> 88 x 50
-    snippet = (label("NN_ZoneLabel", 1020, 0, 25, 88, 13, "C", (226, 206, 255), 1) +
-               label("NN_LocY", 1022, 0, 38, 29, 12, "C", (255, 150, 236), 1) +
-               label("NN_LocX", 1021, 29, 38, 30, 12, "C", (150, 200, 255), 1) +
-               label("NN_LocZ", 1023, 59, 38, 29, 12, "C", (190, 160, 255), 1))
-    xf.insert_before_item("CompassWindow", snippet)
-    xf.set_size("CompassWindow", 98, 60)
-    for it in ("NN_ZoneLabel", "NN_LocY", "NN_LocX", "NN_LocZ"):
-        xf.add_piece("CompassWindow", it)
-    print("  compass: zone name + live loc (y, x, z)")
+
+    def row(item, h, pieces):            # one row of the info box (hidden as a whole by its toggle)
+        return (f'\t<Screen item = "{item}">{nl}\t\t<ScreenID>{item}</ScreenID>{nl}'
+                f'\t\t<RelativePosition>true</RelativePosition>{nl}'
+                f'\t\t<Location>{nl}\t\t\t<X>0</X>{nl}\t\t\t<Y>0</Y>{nl}\t\t</Location>{nl}'
+                f'\t\t<Size>{nl}\t\t\t<CX>{W}</CX>{nl}\t\t\t<CY>{h}</CY>{nl}\t\t</Size>{nl}'
+                f'\t\t<Style_Transparent>true</Style_Transparent>{nl}\t\t<Style_Border>false</Style_Border>{nl}'
+                f'\t\t<Style_TransparentControl>true</Style_TransparentControl>{nl}'
+                + "".join(f"\t\t<Pieces>{p}</Pieces>{nl}" for p in pieces) + f"\t</Screen>{nl}")
+
+    def box(kind, item, top, bottom, inner):
+        return (f'\t<{kind} item = "{item}">{nl}\t\t<ScreenID>{item}</ScreenID>{nl}'
+                f'\t\t<RelativePosition>true</RelativePosition>{nl}'
+                f'\t\t<Location>{nl}\t\t\t<X>0</X>{nl}\t\t\t<Y>{top}</Y>{nl}\t\t</Location>{nl}'
+                f'\t\t<Size>{nl}\t\t\t<CX>{W}</CX>{nl}\t\t\t<CY>{bottom - top}</CY>{nl}\t\t</Size>{nl}'
+                f'\t\t<Style_Transparent>true</Style_Transparent>{nl}{inner}\t</{kind}>{nl}')
+
+    rows = {k: f"{pfx}_Cmp{k}" for k in ("Loc", "Zone", "Norrath", "Local")}     # top to bottom
+    defs = label(f"{pfx}_ZoneLabel", 1020, "", 0, W, "C", zone_c, 13)
+    # location: 'X: -1234  Y: -567  Z: 12' - each number glued one space after its
+    # caption, in a slot that fits the widest zones (6 / 6 / 5 characters), the
+    # whole run centred
+    CAP, GAP, slots = 11, 6, (("X", 1021, 30), ("Y", 1022, 30), ("Z", 1023, 25))
+    x = (W - sum(CAP + s for _, _, s in slots) - GAP * (len(slots) - 1)) // 2
+    loc = []
+    for axis, eq, slot in slots:
+        colr = loc_c[axis]
+        defs += label(f"{pfx}_Loc{axis}Cap", None, f"{axis}:", x, x + CAP, "L", cap_c)
+        defs += label(f"{pfx}_Loc{axis}", eq, "", x + CAP, x + CAP + slot, "L", colr)
+        loc += [f"{pfx}_Loc{axis}Cap", f"{pfx}_Loc{axis}"]
+        x += CAP + slot + GAP
+    # times: no captions, one full-width label each, centred like the zone name
+    # (the local time is the big one)
+    times = {}
+    for key, eq, h, font in (("Norrath", 1025, COMPASS_ROWS[2], 1), ("Local", 1024, COMPASS_ROWS[3], 3)):
+        defs += label(f"{pfx}_{key}Time", eq, "", 0, W, "C", time_c, h, font)
+        times[key] = [f"{pfx}_{key}Time"]
+    defs += (row(rows["Loc"], COMPASS_ROWS[0], loc) + row(rows["Zone"], COMPASS_ROWS[1], [f"{pfx}_ZoneLabel"])
+             + row(rows["Norrath"], COMPASS_ROWS[2], times["Norrath"]) + row(rows["Local"], COMPASS_ROWS[3], times["Local"]))
+    defs += box("VerticalLayoutBox", f"{pfx}_CmpInfo", COMPASS_STRIP_H + 1, COMPASS_IN_H,
+                f"\t\t<Style_Border>false</Style_Border>{nl}\t\t<Style_VScroll>false</Style_VScroll>{nl}"
+                f"\t\t<Style_Dividers>false</Style_Dividers>{nl}\t\t<Style_TransparentControl>true</Style_TransparentControl>{nl}"
+                f"\t\t<ResizeLast>false</ResizeLast>{nl}\t\t<Spacing>0</Spacing>{nl}"
+                + "".join(f"\t\t<Pieces>Screen:{r}</Pieces>{nl}" for r in rows.values()))
+    # on top of everything: grab the compass anywhere to move it
+    defs += box("DragBox", f"{pfx}_CmpDrag", 0, COMPASS_IN_H, "")
+    xf.insert_before_item("CompassWindow", defs)
+    # the centre-tick overlay spans the strip, so the tick sits in the middle
+    xf.anchors("CMPW_Overlay", 0, COMPASS_STRIP_H, 0, 0, True, True)
+    # opens just tall enough for the strip and the local time (the default rows);
+    # stock 5 px frame, skins grow it; drag it taller after turning rows on
+    xf.set_size("CompassWindow", W + 10, COMPASS_START_H + 10)
+    xf.set("CompassWindow", "Style_Sizable", "true")
+    for tag, v in (("MinHSize", W), ("MaxHSize", W), ("MinVSize", COMPASS_STRIP_H), ("MaxVSize", COMPASS_IN_H)):
+        xf.set("CompassWindow", tag, v)
+    xf.add_piece("CompassWindow", f"VerticalLayoutBox:{pfx}_CmpInfo")
+    xf.add_piece("CompassWindow", f"DragBox:{pfx}_CmpDrag")
+    # default: only the local time shows; the others are one right-click away
+    menus = "".join(f"\t\t<Menus>{nl}\t\t\t<ID>{i}</ID>{nl}\t\t\t<Pieces>{rows[k]}</Pieces>{nl}\t\t\t<Text>{t}</Text>{nl}"
+                    f"\t\t\t<Default>{on}</Default>{nl}\t\t</Menus>{nl}"
+                    for i, k, t, on in ((1, "Loc", "Show location", "false"), (2, "Zone", "Show zone name", "false"),
+                                        (3, "Norrath", "Show Norrath time", "false"), (4, "Local", "Show local time", "true")))
+    xf._put_body("CompassWindow", xf.body("CompassWindow").rstrip() + nl + menus + "\t")
+    print(f"  compass: zone, X / Y / Z, local + Norrath time (toggles), {W} wide, height adjustable, drag anywhere")
 
 
 # ============================================================= layout ===
@@ -1330,8 +1406,8 @@ def run(b):
     neon_checkboxes(b)
     neon_menu_buttons(b)
     neon_difficulty(b)
+    percent_suffixes(b, xml)                       # first: pet_hp_numbers sits left of the pet's moved HP %
     pet_hp_numbers(b, xml)
-    percent_suffixes(b, xml)
     if classic:
         print("  classic: the game's own inventory and bank windows (themed only)")
     else:
@@ -1413,7 +1489,7 @@ def add_missing_tab_colors(b):
         t2 = re.sub(r'(<Page\s+item\s*=\s*"[^"]+"\s*>)(.*?)(</Page>)', fix, t, flags=re.S)
         if t2 != t:
             open(p, "wb").write(t2.encode("latin-1"))
-    print(f"  selected-tab colour added to {n} tab pages that had none")
+    print(f"  selected-tab color added to {n} tab pages that had none")
 
 
 # ================================================== all-in-one bag tabs ===
@@ -1644,7 +1720,7 @@ def _horder_bank(xml, fn, screen, prefix_bw, n_bags, names, sizes, per_band=2, g
         xf.add_piece(screen, f"Screen:{c}")
     for gp in gpieces:
         xf.add_piece(screen, gp)
-    print(f"  {screen}: {n_bags}-bag bar + continuous colour-coded flow ({nslots} slots, {grid_s}px), {W}x{H}")
+    print(f"  {screen}: {n_bags}-bag bar + continuous color-coded flow ({nslots} slots, {grid_s}px), {W}x{H}")
 
 
 def bank_window_width(n_bags, s=HORDER_S, x0=6):
@@ -1746,7 +1822,7 @@ def horder_inventory(b, xml, sizes):
     body = body.replace("<Pages>Page:IW_InvPage</Pages>",
                         f"<Pages>Page:IW_InvPage</Pages>{nl}\t\t<Pages>Page:NN_InvBagsPage</Pages>", 1)
     xf._put_body("IW_Subwindows", body)
-    print(f"  inventory Bags tab: bag bar + continuous colour-coded flow, bag sizes {sizes}")
+    print(f"  inventory Bags tab: bag bar + continuous color-coded flow, bag sizes {sizes}")
 
 
 
@@ -2119,7 +2195,7 @@ def hotbutton_text_colors(b):
         t2 = re.sub(r'(<HotButton\s+item\s*=\s*"[^"]+"\s*>)(.*?)(</HotButton>)', fix, t, flags=re.S)
         if t2 != t:
             open(p, "wb").write(t2.encode("latin-1"))
-    print(f"  hotbutton text: active + hover colours ({n} hotbuttons)")
+    print(f"  hotbutton text: active + hover colors ({n} hotbuttons)")
 
 
 # ================================================ EQ menu bar buttons ===
@@ -2223,10 +2299,34 @@ def neon_menu_buttons(b):
 
 # ===================================================== pet HP numbers ===
 PET_HP_CUR, PET_HP_MAX = 338, 339     # pet current / max HP readouts (used by the inventory Pet tab)
+PET_TARGET_HP = 301                   # the pet's target's health % (blank when the pet has no target)
+CLICK_THROUGH = "Style_TransparentControl"   # clicks go to the bar underneath (the stock pet labels have it)
+
+
+def _bar_label(nl, item, eq, text, top, bottom, left, right, l2l, r2l, align, font=2, colr=(255, 255, 255),
+               screen_id=None, vcenter=True):
+    eqt = f"\t\t<EQType>{eq}</EQType>{nl}" if eq else ""
+    return (f'\t<Label item="{item}">{nl}\t\t<ScreenID>{screen_id or item}</ScreenID>{nl}{eqt}'
+            f'\t\t<Font>{font}</Font>{nl}\t\t<RelativePosition>true</RelativePosition>{nl}'
+            f'\t\t<AutoStretch>true</AutoStretch>{nl}\t\t<TopAnchorToTop>true</TopAnchorToTop>{nl}'
+            f'\t\t<BottomAnchorToTop>true</BottomAnchorToTop>{nl}'
+            f'\t\t<LeftAnchorToLeft>{str(l2l).lower()}</LeftAnchorToLeft>{nl}'
+            f'\t\t<RightAnchorToLeft>{str(r2l).lower()}</RightAnchorToLeft>{nl}'
+            f'\t\t<TopAnchorOffset>{top}</TopAnchorOffset>{nl}\t\t<BottomAnchorOffset>{bottom}</BottomAnchorOffset>{nl}'
+            f'\t\t<LeftAnchorOffset>{left}</LeftAnchorOffset>{nl}\t\t<RightAnchorOffset>{right}</RightAnchorOffset>{nl}'
+            f'\t\t<Text>{text}</Text>{nl}\t\t<TextColor>{nl}\t\t\t<R>{colr[0]}</R>{nl}\t\t\t<G>{colr[1]}</G>{nl}'
+            f'\t\t\t<B>{colr[2]}</B>{nl}\t\t</TextColor>{nl}\t\t<NoWrap>true</NoWrap>{nl}'
+            f'\t\t<{align}>true</{align}>{nl}' + (f'\t\t<AlignVCenter>true</AlignVCenter>{nl}' if vcenter else '') +
+            f'\t\t<FontShadow>true</FontShadow>{nl}\t\t<{CLICK_THROUGH}>true</{CLICK_THROUGH}>{nl}\t</Label>{nl}')
 
 
 def pet_hp_numbers(b, xml):
-    """'current / max' on the pet window's health bar, styled like the player bar numbers."""
+    """'current/max' on the pet's health bar, glued to the '/' (current right-
+    aligned up to it, max left-aligned after it). The pet window resizes, so the
+    group is anchored from the right, just left of the pet's own HP %, away
+    from its name. The pet's target's health % on the target bar (number only:
+    nothing can hide a '%' when the pet has no target). Both click-through and
+    the HP numbers with a toggle in the pet window's right-click menu."""
     n = 0
     for f in sorted(os.listdir(b.dst)):
         if not re.fullmatch(r"EQUI_PetInfoWindow\d*\.xml", f):
@@ -2238,109 +2338,178 @@ def pet_hp_numbers(b, xml):
         g = xf.body("PIW_PetRowGauge")
         top = int((re.search(r"<TopAnchorOffset>(-?\d+)", g) or [0, 2])[1])
         bottom = int((re.search(r"<BottomAnchorOffset>(-?\d+)", g) or [0, 16])[1])
-        left = int((re.search(r"<LeftAnchorOffset>(-?\d+)", g) or [0, 18])[1])
-
-        g_right = int((re.search(r"<RightAnchorOffset>(-?\d+)", g) or [0, 1])[1])
-
-        def lab(item, eq, shift, text=""):
-            """Label stretched across the whole bar (both edges anchored), centred,
-            then shifted by `shift` px - stays centred however the window is resized."""
-            eqt = f"\t\t<EQType>{eq}</EQType>{nl}" if eq else ""
-            return (f'\t<Label item="{item}">{nl}\t\t<ScreenID>{item}</ScreenID>{nl}{eqt}'
-                    f'\t\t<Font>2</Font>{nl}\t\t<RelativePosition>true</RelativePosition>{nl}'
-                    f'\t\t<AutoStretch>true</AutoStretch>{nl}\t\t<TopAnchorToTop>true</TopAnchorToTop>{nl}'
-                    f'\t\t<BottomAnchorToTop>true</BottomAnchorToTop>{nl}\t\t<LeftAnchorToLeft>true</LeftAnchorToLeft>{nl}'
-                    f'\t\t<RightAnchorToLeft>false</RightAnchorToLeft>{nl}'
-                    f'\t\t<TopAnchorOffset>{top}</TopAnchorOffset>{nl}\t\t<BottomAnchorOffset>{bottom}</BottomAnchorOffset>{nl}'
-                    f'\t\t<LeftAnchorOffset>{left + shift}</LeftAnchorOffset>{nl}'
-                    f'\t\t<RightAnchorOffset>{g_right - shift}</RightAnchorOffset>{nl}'
-                    f'\t\t<Text>{text}</Text>{nl}\t\t<TextColor>{nl}\t\t\t<R>255</R>{nl}\t\t\t<G>255</G>{nl}'
-                    f'\t\t\t<B>255</B>{nl}\t\t</TextColor>{nl}\t\t<NoWrap>true</NoWrap>{nl}'
-                    f'\t\t<AlignCenter>true</AlignCenter>{nl}\t\t<AlignVCenter>true</AlignVCenter>{nl}'
-                    f'\t\t<FontShadow>true</FontShadow>{nl}\t</Label>{nl}')
-        S = 17                                           # snug around the "/"
-        defs = (lab("NN_PetHPCur", PET_HP_CUR, -S) + lab("NN_PetHPSlash", None, 0, "/")
-                + lab("NN_PetHPMax", PET_HP_MAX, S))
+        # the pet's own HP % sits at the bar's right end: start left of it
+        pct = xf.body("PIW_PetCellPct") if xf.has("PIW_PetCellPct") else ""
+        edge = int((re.search(r"<LeftAnchorOffset>(-?\d+)", pct) or [0, 50])[1]) + 4
+        MAXW, SL, CURW = 40, 6, 44
+        defs = (_bar_label(nl, "NN_PetHPMax", PET_HP_MAX, "", top, bottom, edge + MAXW, edge, False, False, "AlignLeft")
+                + _bar_label(nl, "NN_PetHPSlash", None, "/", top, bottom, edge + MAXW + SL, edge + MAXW, False, False,
+                             "AlignCenter")
+                + _bar_label(nl, "NN_PetHPCur", PET_HP_CUR, "", top, bottom, edge + MAXW + SL + CURW, edge + MAXW + SL,
+                             False, False, "AlignRight"))
+        items = ["NN_PetHPCur", "NN_PetHPSlash", "NN_PetHPMax"]
+        tgt = []
+        if xf.has("PIW_PetCellTarget"):
+            t_ = xf.body("PIW_PetCellTarget")
+            tt = int((re.search(r"<TopAnchorOffset>(-?\d+)", t_) or [0, 19])[1])
+            tb = int((re.search(r"<BottomAnchorOffset>(-?\d+)", t_) or [0, 32])[1])
+            # right-aligned on the bar's right end, exactly where the pet's own HP
+            # number sits on the bar above (number only, see PET_TARGET_HP)
+            pl = int((re.search(r"<LeftAnchorOffset>(-?\d+)", pct) or [0, 50])[1])
+            pr = int((re.search(r"<RightAnchorOffset>(-?\d+)", pct) or [0, 14])[1])
+            pfont = (re.search(r"<Font>(\d+)</Font>", pct) or [0, "3"])[1]
+            defs += _bar_label(nl, "NN_PetTargetHP", PET_TARGET_HP, "", tt, tb, pl, pr, False, False, "AlignRight", pfont)
+            # its '%', where the pet's own '%' sits on the bar above (always shown)
+            ppct = xf.body("NN_Pct_PIW_PetCellPct") if xf.has("NN_Pct_PIW_PetCellPct") else ""
+            ql = int((re.search(r"<LeftAnchorOffset>(-?\d+)", ppct) or [0, pr])[1])
+            qr = int((re.search(r"<RightAnchorOffset>(-?\d+)", ppct) or [0, 2])[1])
+            defs += _bar_label(nl, "NN_PetTargetPct", None, "%", tt, tb, ql, qr, False, False, "AlignLeft", pfont,
+                               vcenter="<AlignVCenter>true" in pct)
+            tgt = ["NN_PetTargetHP", "NN_PetTargetPct"]
         xf.insert_before_item("PIW_PetStatus", defs)
-        for it in ("NN_PetHPCur", "NN_PetHPSlash", "NN_PetHPMax"):
+        for it in items + tgt:
             xf.add_piece("PIW_PetStatus", it)
+        # toggles (the pet window honours them: stock 'Show Pet Info' is ID 1)
+        win = next((w for w in ("PetInfoWindow",) if xf.has(w)), None)
+        if win:
+            menus = (f"\t\t<Menus>{nl}\t\t\t<ID>2</ID>{nl}" + "".join(f"\t\t\t<Pieces>{i}</Pieces>{nl}" for i in items)
+                     + f"\t\t\t<Text>Show pet HP numbers</Text>{nl}\t\t\t<Default>true</Default>{nl}\t\t</Menus>{nl}")
+            # (no toggle for the pet's target's health: always shown - user's call, 2026-12-04)
+            xf._put_body(win, xf.body(win).rstrip() + nl + menus + "\t")
         n += 1
-    print(f"  pet window: HP current / max centred on the health bar ({n} layouts)")
+    print(f"  pet window: HP current/max glued to the '/', pet's target health %, toggles ({n} layouts)")
 
 
-# ======================================================== "%" suffixes ===
-PCT_LABELS = {  # file pattern -> label items that show a percentage number
-    r"EQUI_PlayerWindow\d*\.xml": ["Player_HPLabel", "Player_ManaLabel", "Player_FatigueLabel"],
-    r"EQUI_TargetWindow\d*\.xml": ["Target_HPLabel", "Target_MPNumbers", "Target_FatigueLabel",
-                                   "TTargetOfTarget_HPLabel"],
-    r"EQUI_TargetOfTargetWindow\d*\.xml": ["TargetOfTarget_HPLabel"],
-    # (not the group window: the game hides an empty slot's HP number but would
-    #  leave our separate "%" label showing on its own)
-    r"EQUI_PetInfoWindow\d*\.xml": ["PIW_PetCellPct"],
+# ============================================================= "%" signs ===
+# The game has its own '%' pieces in these windows (the modern UI keeps them
+# empty and size 0): the window code knows them by ScreenID, so e.g. the
+# target's '%' goes away with the target and an empty group slot shows none.
+GAME_PCT = {  # file pattern -> (number label, the game's own % piece)
+    r"EQUI_PlayerWindow\d*\.xml": [("Player_HPLabel", "Player_HPPercLabel"),
+                                    ("Player_ManaLabel", "Player_ManaPercLabel"),
+                                    ("Player_FatigueLabel", "Player_FatiguePercLabel")],
+    r"EQUI_TargetOfTargetWindow\d*\.xml": [("TargetOfTarget_HPLabel", "TargetOfTarget_HPPercLabel")],
+    r"EQUI_GroupWindow\d*\.xml": [(f"GW_HPLabel{i}", f"GW_HPPercLabel{i}") for i in range(1, 12)],
 }
+# (tested 2026-12-04: a second label borrowing the target window's 'HPPercLabel'
+# name is NOT shown / hidden by the window - it only knows its own piece)
+SHARED_PCT = {}
+# our own '%' only where its number is always there (the pet's own HP %)
+OWN_PCT = {r"EQUI_PetInfoWindow\d*\.xml": ["PIW_PetCellPct"],
+           # the target window: our own '%' on all four, always shown (user's choice,
+           # 2026-12-04: consistent, and the game's piece only exists for health)
+           r"EQUI_TargetWindow\d*\.xml": ["Target_HPLabel", "Target_MPNumbers", "Target_FatigueLabel",
+                                          "TTargetOfTarget_HPLabel"],
+           r"EQUI_PlayerWindow\d*\.xml": ["PW_ExpLabel", "PW_AltAdvLabel"]}       # your own XP / AA %
 PCT_W = 12
 
 
+def _holder(m_all, item):
+    for hm in re.finditer(r'<(Screen|Page)\s+item\s*=\s*"([^"]+)"\s*>(.*?)</\1>', m_all, re.S):
+        if re.search(r"<Pieces>\s*%s\s*</Pieces>" % re.escape(item), hm.group(3)):
+            return hm.group(2)
+    return None
+
+
+def _make_room(xf, item):
+    """Move the number box PCT_W left (keeping its width, so '100' still fits)
+    and return the % box geometry right after it, or None."""
+    body = xf.body(item)
+    if "<AlignRight>true" not in body or "<AutoStretch>true" not in body or "<RightAnchorToLeft>true" in body:
+        return None
+    g = lambda t, d: int((re.search(r"<%s>(-?\d+)" % t, body) or [0, d])[1])
+    ro, lo = g("RightAnchorOffset", 0), g("LeftAnchorOffset", 0)
+    xf.set(item, "RightAnchorOffset", ro + PCT_W)
+    if "<LeftAnchorToLeft>false" in body:            # left edge measured from the right: move it too
+        xf.set(item, "LeftAnchorOffset", lo + PCT_W)
+    elif lo >= PCT_W:
+        xf.set(item, "LeftAnchorOffset", lo - PCT_W)
+    xf.set(item, CLICK_THROUGH, "true")
+    t2t = re.search(r"<TopAnchorToTop>(\w+)", body)
+    b2t = re.search(r"<BottomAnchorToTop>(\w+)", body)
+    font = (re.search(r"<Font>(\d+)</Font>", body) or [0, "2"])[1]
+    col = re.search(r"<TextColor>\s*(?:<Alpha>\d+</Alpha>\s*)?<R>(\d+)</R>\s*<G>(\d+)</G>\s*<B>(\d+)", body)
+    return dict(top=g("TopAnchorOffset", 0), bottom=g("BottomAnchorOffset", 14),
+                t2t=(t2t[1] if t2t else "true") == "true", b2t=(b2t[1] if b2t else "true") == "true",
+                left=ro + PCT_W, right=ro, font=font, vcenter="<AlignVCenter>true" in body,
+                col=tuple(map(int, col.groups())) if col else (240, 240, 240))
+
+
+def _style_pct(xf, pct, geo):
+    xf.anchors(pct, geo["top"], geo["bottom"], geo["left"], geo["right"], geo["t2t"], geo["b2t"], False, False)
+    for tag, v in (("Text", "%"), ("Font", geo["font"]), ("NoWrap", "true"), ("AlignLeft", "true"),
+                   ("FontShadow", "true"), (CLICK_THROUGH, "true")):
+        xf.set(pct, tag, v)
+    if geo["vcenter"]:
+        xf.set(pct, "AlignVCenter", "true")
+    nl, c = xf.nl, geo["col"]
+    body = re.sub(r"\s*<TextColor>.*?</TextColor>", "", xf.body(pct), flags=re.S)
+    xf._put_body(pct, body.rstrip() + f"{nl}\t\t<TextColor>{nl}\t\t\t<R>{c[0]}</R>{nl}\t\t\t<G>{c[1]}</G>{nl}"
+                 f"\t\t\t<B>{c[2]}</B>{nl}\t\t</TextColor>{nl}\t")
+
+
 def percent_suffixes(b, xml):
-    """Add a '%' right after each percentage readout (the number moves left a little)."""
-    n = 0
+    """'%' after percentage readouts: the game's own % pieces where they exist
+    (sized, placed after the number, text '%'), our own label for the pet's HP
+    %, nothing for the rest (target mana / endurance, target of target: a '%'
+    of ours would stay up with no target). Number boxes move left instead of
+    shrinking; numbers and '%' let clicks through to the bar."""
+    n_game = n_own = 0
     for f in sorted(os.listdir(b.dst)):
-        items = next((v for k, v in PCT_LABELS.items() if re.fullmatch(k, f)), None)
-        if not items:
+        pairs = next((v for k, v in GAME_PCT.items() if re.fullmatch(k, f)), None)
+        own = next((v for k, v in OWN_PCT.items() if re.fullmatch(k, f)), None)
+        shared = next((v for k, v in SHARED_PCT.items() if re.fullmatch(k, f)), None)
+        if not (pairs or own or shared):
             continue
         xf = xml(f)
         nl = xf.nl
-        m_all = xf._masked()
-        for item in items:
-            if not xf.has(item):
+        for num, pct in pairs or []:
+            if not (xf.has(num) and xf.has(pct)):
                 continue
-            body = xf.body(item)
-            if "<AlignRight>true" not in body:
+            m_all = xf._masked()
+            hn, hp = _holder(m_all, num), _holder(m_all, pct)
+            if not hn:
                 continue
-            holder = None
-            for hm in re.finditer(r'<(Screen|Page)\s+item\s*=\s*"([^"]+)"\s*>(.*?)</\1>', m_all, re.S):
-                if re.search(r"<Pieces>\s*%s\s*</Pieces>" % re.escape(item), hm.group(3)):
-                    holder = hm.group(2)
-                    break
+            geo = _make_room(xf, num)
+            if not geo:
+                continue
+            _style_pct(xf, pct, geo)
+            if hp != hn:                                  # the % must live beside its number
+                if hp:
+                    hb = xf.body(hp)
+                    xf._put_body(hp, re.sub(r"[ \t]*<Pieces>\s*%s\s*</Pieces>[ \t]*\r?\n" % re.escape(pct), "", hb))
+                xf.add_piece(hn, pct)
+            n_game += 1
+        for num, sid in shared or []:                   # TEST: borrowed game name
+            if not xf.has(num):
+                continue
+            holder = _holder(xf._masked(), num)
+            geo = _make_room(xf, num) if holder else None
+            if not geo:
+                continue
+            pct = f"NN_Pct_{num}"
+            xf.insert_before_item(holder, _bar_label(nl, pct, None, "%", geo["top"], geo["bottom"], geo["left"],
+                                                     geo["right"], False, False, "AlignLeft", geo["font"], geo["col"],
+                                                     screen_id=sid))
+            xf.add_piece(holder, pct)
+            n_own += 1
+        for num in own or []:
+            if not xf.has(num):
+                continue
+            holder = _holder(xf._masked(), num)
             if not holder:
                 continue
-            font = (re.search(r"<Font>(\d+)</Font>", body) or [0, "2"])[1]
-            col = re.search(r"<TextColor>\s*(?:<Alpha>\d+</Alpha>\s*)?<R>(\d+)</R>\s*<G>(\d+)</G>\s*<B>(\d+)", body)
-            col = tuple(map(int, col.groups())) if col else (240, 240, 240)
-            pct = f"NN_Pct_{item}"
-            common = (f'\t<Label item="{pct}">{nl}\t\t<ScreenID>{pct}</ScreenID>{nl}\t\t<Font>{font}</Font>{nl}'
-                      f'\t\t<RelativePosition>true</RelativePosition>{nl}')
-            tail = (f'\t\t<Text>%</Text>{nl}\t\t<TextColor>{nl}\t\t\t<R>{col[0]}</R>{nl}\t\t\t<G>{col[1]}</G>{nl}'
-                    f'\t\t\t<B>{col[2]}</B>{nl}\t\t</TextColor>{nl}\t\t<NoWrap>true</NoWrap>{nl}'
-                    f'\t\t<AlignLeft>true</AlignLeft>{nl}\t\t<FontShadow>true</FontShadow>{nl}\t</Label>{nl}')
-            if "<AutoStretch>true" in body and "<RightAnchorToLeft>true" not in body:
-                ro = int((re.search(r"<RightAnchorOffset>(-?\d+)", body) or [0, 0])[1])
-                top = re.search(r"<TopAnchorOffset>(-?\d+)", body)
-                bot = re.search(r"<BottomAnchorOffset>(-?\d+)", body)
-                t2t = re.search(r"<TopAnchorToTop>(\w+)", body)
-                b2t = re.search(r"<BottomAnchorToTop>(\w+)", body)
-                xf.set(item, "RightAnchorOffset", ro + PCT_W)
-                geo = (f'\t\t<AutoStretch>true</AutoStretch>{nl}'
-                       f'\t\t<TopAnchorToTop>{t2t[1] if t2t else "true"}</TopAnchorToTop>{nl}'
-                       f'\t\t<BottomAnchorToTop>{b2t[1] if b2t else "true"}</BottomAnchorToTop>{nl}'
-                       f'\t\t<LeftAnchorToLeft>false</LeftAnchorToLeft>{nl}\t\t<RightAnchorToLeft>false</RightAnchorToLeft>{nl}'
-                       f'\t\t<TopAnchorOffset>{top[1] if top else 0}</TopAnchorOffset>{nl}'
-                       f'\t\t<BottomAnchorOffset>{bot[1] if bot else 14}</BottomAnchorOffset>{nl}'
-                       f'\t\t<LeftAnchorOffset>{ro + PCT_W}</LeftAnchorOffset>{nl}\t\t<RightAnchorOffset>{ro}</RightAnchorOffset>{nl}')
-            else:
-                loc = re.search(r"<Location>\s*<X>(-?\d+)</X>\s*<Y>(-?\d+)</Y>", body)
-                sz = re.search(r"<Size>\s*<CX>(\d+)</CX>\s*<CY>(\d+)", body)
-                if not (loc and sz):
-                    continue
-                x, y, w, h = int(loc[1]), int(loc[2]), int(sz[1]), int(sz[2])
-                xf.set_size(item, w - PCT_W, h)
-                geo = (f'\t\t<Location>{nl}\t\t\t<X>{x + w - PCT_W}</X>{nl}\t\t\t<Y>{y}</Y>{nl}\t\t</Location>{nl}'
-                       f'\t\t<Size>{nl}\t\t\t<CX>{PCT_W}</CX>{nl}\t\t\t<CY>{h}</CY>{nl}\t\t</Size>{nl}')
-            xf.insert_before_item(holder, common + geo + tail)
+            geo = _make_room(xf, num)
+            if not geo:
+                continue
+            pct = f"NN_Pct_{num}"
+            xf.insert_before_item(holder, _bar_label(nl, pct, None, "%", geo["top"], geo["bottom"], geo["left"],
+                                                     geo["right"], False, False, "AlignLeft", geo["font"], geo["col"],
+                                                     vcenter=geo["vcenter"]))     # same height as its number
             xf.add_piece(holder, pct)
-            m_all = xf._masked()
-            n += 1
-    print(f"  '%' added after {n} percentage readouts")
+            n_own += 1
+    print(f"  '%': the game's own % pieces on {n_game} readouts (player, group, target of target window), "
+          f"ours on {n_own} (target window, pet, XP, AA)")
 
 
 

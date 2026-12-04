@@ -926,7 +926,7 @@ def main():
     ap.add_argument("--name", default=None)
     ap.add_argument("--out", default=None, help="write the skin here instead of <game>/uifiles/<name>")
     ap.add_argument("--theme", choices=list(theme.THEMES), default="purple",
-                    help="colour theme (purple is the original NeonNorrath)")
+                    help="color theme (purple is the original NeonNorrath)")
     ap.add_argument("--classic", action="store_true",
                     help="keep the game's own inventory and bank windows (themed only, no bag "
                          "customizer); folder name gets 'Classic' on the end")
@@ -963,7 +963,7 @@ def main():
     b.hp_gauge_types()
     b.label_colors()
     if theme.active():
-        print(f"  theme '{args.theme}': {theme.apply_xml(dst)} XML colours re-themed")
+        print(f"  theme '{args.theme}': {theme.apply_xml(dst)} XML colors re-themed")
     if not args.classic:
         extras.write_horder_kit(b)
     b.write_readme()

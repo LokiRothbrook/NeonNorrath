@@ -2,11 +2,11 @@
 """
 Build release zips:
 
-    python3 package.py "/path/to/EverQuest" --version 1.0.1
+    python3 package.py "/path/to/EverQuest" --version 1.1.0
 
-  dist/NeonNorrath[Theme]-v<ver>.zip         per colour theme: the skin (bag views
+  dist/NeonNorrath[Theme]-v<ver>.zip         per color theme: the skin (bag views
                                              for any bag size) + bag customize scripts
-  dist/NeonNorrath[Theme]Classic-v<ver>.zip  per colour theme: the same skin with the
+  dist/NeonNorrath[Theme]Classic-v<ver>.zip  per color theme: the same skin with the
                                              game's own inventory and bank windows
   (themes: purple = plain "NeonNorrath", Cyan, Toxic, Crimson, Gold, Frost, Black, White)
 
@@ -35,7 +35,7 @@ THEME_DESC = {
     "gold": "Gold - amber neon with warm white accents",
     "frost": "Frost - ice blue neon with white accents",
     "black": "Black - graphite neon with white accents on near-black windows",
-    "white": "White - white neon with silver accents on light grey windows",
+    "white": "White - white neon with silver accents on light gray windows",
 }
 
 COMMON_INSTALL = r"""INSTALL
@@ -65,8 +65,15 @@ FEATURES = """FEATURES
 - Glossy neon buttons, hotbuttons, spell gems, scrollbars, cursors
 - Liquid gauge bars: sloshing surface, swirling currents, rising bubbles;
   readable white HP/mana/endurance numbers
-- Plasma target ring in neon con colours (visible on snow too)
-- Compass shows the zone name and your live location
+- Plasma target ring in neon con colors (visible on snow too)
+- Compass with your local time and Norrath time, your location (X: Y: Z:)
+  and the zone name. Right-click it to pick which lines show (out of the box:
+  the compass and your local time); drag it from anywhere; drag its bottom
+  edge to fit the lines you show. (EverQuest's /loc prints Y, X, Z.)
+- Pet window: pet health as current/max (right-click the pet window to hide
+  it) and your pet's target's health
+- HP / mana / endurance numbers with % signs; clicking a number or % on a bar
+  targets just like clicking the bar
 - Galaxy spellbook with star-chart pages and easy-to-read spell names
 - Labelled equipment slots and line-art toolbar icons
 """
@@ -98,8 +105,8 @@ README = ("{name} v{ver} - NeonNorrath, a modern neon UI skin for EverQuest\n"
           "Theme: {theme_desc}\n"
           "======================================================================\n"
           "Made for the EverQuest Legends client (modern UI). Inventory and bank bag\n"
-          "views fit your real bags (0-50 slots each): a colour-coded bag bar on top\n"
-          "and one scrolling, colour-coded flow of every bag's slots below.\n\n"
+          "views fit your real bags (0-50 slots each): a color-coded bag bar on top\n"
+          "and one scrolling, color-coded flow of every bag's slots below.\n\n"
           + COMMON_INSTALL + r"""
 FIT IT TO YOUR BAGS (do this once, and again whenever you change bags)
 ---------------------------------------------------------------------
@@ -164,7 +171,7 @@ def zip_dir(zpath, root, readme_text, folder_name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--version", default="1.0.1")
+    ap.add_argument("--version", default="1.1.0")
     ap.add_argument("--themes", default="", help="comma list (default: all): " + ",".join(theme.THEMES))
     ap.add_argument("--editions", default="bags,classic", help="comma list: bags (bag views), classic")
     ap.add_argument("game", help="your EverQuest folder (the one containing eqgame.exe and uifiles)")
